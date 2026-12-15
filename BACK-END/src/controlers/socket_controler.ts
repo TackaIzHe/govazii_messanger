@@ -176,26 +176,27 @@ export class Socket_controler {
 
     static async socketSetIdle(socket: Socket)
     {
+        if (socket.call_state == ECallState.Idle)
+            return -1;
+
+        socket.call_room_id = -1;
         socket.call_state = ECallState.Idle;
+        return 1;
     }
 
 /*-------------------------------------------------------------------------------------*/
 
-    static async socketSetAlert(socket: Socket)
+    static async socketSetAlert(socket: Socket, callId: number)
     {
-        socket.call_state = ECallState.Alert;
-    }
+        if (callId < 0)
+            return -1;
 
-/*-------------------------------------------------------------------------------------*/
-
-    static async socketSetRing(socket: Socket, callId: number)
-    {
-        if (socket.call_state == ECallState.Ring)
+        if (socket.call_state != ECallState.Idle)
             return -1;
 
         if (socket.call_room_id != callId)
         {
-            socket.call_state = ECallState.Ring;
+            socket.call_state = ECallState.Alert;
             socket.call_room_id = callId;
             return callId;
         }
@@ -207,34 +208,60 @@ export class Socket_controler {
 
 /*-------------------------------------------------------------------------------------*/
 
+    static async socketSetRing(socket: Socket)
+    {
+        if (socket.call_state == ECallState.Ring)
+            return -1;
+
+        socket.call_state = ECallState.Ring;
+        return 1;
+    }
+
+/*-------------------------------------------------------------------------------------*/
+
     static async socketSetAnswer(socket: Socket)
     {
+        if (socket.call_state == ECallState.Answer)
+            return -1;
+
         socket.call_state = ECallState.Answer;
+        return 1;
     }
 
 /*-------------------------------------------------------------------------------------*/
 
     static async socketSetTalk(socket: Socket)
     {
+        if (socket.call_state == ECallState.Talk)
+            return -1;
+
         socket.call_state = ECallState.Talk;
+        return 1;
     }
 
 /*-------------------------------------------------------------------------------------*/
 
     static async socketSetRelease(socket: Socket)
     {
-        if (socket.call_state != ECallState.Release)
-        {
-            socket.call_room_id = -1;
-            socket.call_state = ECallState.Release;
-        }
+        if (socket.call_state != ECallState.Talk)
+            return -1;
+
+        if (socket.call_room_id < 0)
+            return -1;
+
+        socket.call_state = ECallState.Release;
+        return 1;
     }
 
 /*-------------------------------------------------------------------------------------*/
 
     static async socketSetDisconnect(socket: Socket)
     {
+        if (socket.call_state == ECallState.Disconnect)
+            return -1;
+
         socket.call_state = ECallState.Disconnect;
+        return 1;
     }
 
 /*-------------------------------------------------------------------------------------*/
@@ -246,6 +273,7 @@ export class Socket_controler {
             if (socket.cookie === undefined)
                 return 
 
+            socket.call_state = ECallState.Idle;
             set_user(socket)
 
         }
@@ -372,50 +400,85 @@ export class Socket_controler {
         try {
                 if (is_verify)
                     verify_cookie(socket)
-                
+                // Нужно отпровлять ещё и себе, сейчас сигнал отпровляется только группе, мы ничего не получили
                 switch (msg.sig) {
                     case ECallState.Idle:
-                        if (socket.call_state != ECallState.Idle)
-                            this.socketSetIdle(socket);
-                        
+                    {    
+                        if (await this.socketSetIdle(socket) < 0)
+                            break;
+
+                        await this.sendCallSigForIniter(socket, ECallState.Idle);
+                        await this.sendCallSigForGroup(socket, ECallState.Idle);
                         break;
+                    }
+
                     case ECallState.Alert:
-                        this.socketSetAlert(socket);
-                        break;
-                    case ECallState.Ring:
-                        if (await this.socketSetRing(socket, msg.room) < 0)
+                    {
+                        if (await this.socketSetAlert(socket, msg.room) < 0)
                             break;
 
                         await this.connectToCallRooms(socket);
-                        this.sendCallSigForGroup(socket, ECallState.Alert);
+                        await this.sendCallSigForIniter(socket, ECallState.Alert);
+                        await this.sendCallSigForGroup(socket, ECallState.Alert);
                         break;
+                    }
+
+                    case ECallState.Ring:
+                    {
+                        if (await this.socketSetRing(socket) < 0)
+                            break;
+
+                        await this.sendCallSigForIniter(socket, ECallState.Ring);
+                        await this.sendCallSigForGroup(socket, ECallState.Ring);
+                        break;
+                    }
+
                     case ECallState.Answer:
-                        await this.socketSetAnswer(socket);
-                        msg.sig = ECallState.Talk;
-                        this.socketCallEvents(socket, msg, 1);
+                    {
+                        if (await this.socketSetAnswer(socket) < 0)
+                            break;
+
+                        await this.sendCallSigForIniter(socket, ECallState.Answer);
+                        await this.sendCallSigForGroup(socket, ECallState.Answer);
                         break;
+                    }
+
                     case ECallState.Talk:
-                        await this.socketSetTalk(socket);
+                    {
+                        if (await this.socketSetTalk(socket) < 0)
+                            break;
 
                         const options:AudioOptions = {
-                            mimeType: 'audio/webm; codecs=opus', 
-                            audioBitsPerSecond: 64000 
+                            mimeType: 'audio/webm; codecs=opus',
+                            audioBitsPerSecond: 48000,
+                            sampleRate: 48000
                         };
 
+                        await this.sendCallSigForIniter(socket, ECallState.Talk, options);
                         await this.sendCallSigForGroup(socket, ECallState.Talk, options);
                         break;
+                    }
+
                     case ECallState.Release:
+                    {
+                        if (await this.socketSetRelease(socket) < 0)
+                            break;
+
+                        await this.sendCallSigForIniter(socket, ECallState.Release);
                         await this.sendCallSigForGroup(socket, ECallState.Release);
-                        await this.disconnectFromCallRooms(socket);
-                        await this.socketSetRelease(socket);
-                        msg.sig = ECallState.Disconnect;
-                        this.socketCallEvents(socket, msg, 1);
                         break;
+                    }
+
                     case ECallState.Disconnect:
-                        this.socketSetDisconnect(socket);
-                        msg.sig = ECallState.Idle;
-                        this.socketCallEvents(socket, msg, 1);
+                    {
+                        if (await this.socketSetDisconnect(socket) < 0)
+                            break;
+
+                        await this.sendCallSigForIniter(socket, ECallState.Disconnect);
+                        await this.sendCallSigForGroup(socket, ECallState.Disconnect);
+                        await this.disconnectFromCallRooms(socket);
                         break;
+                    }
                 
                     default:
                         break;
@@ -653,6 +716,29 @@ export class Socket_controler {
 
                 const room = `call-room-${socket.call_room_id}`;
                 socket.in(room).emit(room, null, sig, null, audioOptions)
+        }
+        catch (e)
+        {
+            socket.emit(EErrorMsg.NotFound);
+            console.log(e)
+        }
+    }
+
+/*-------------------------------------------------------------------------------------*/
+
+    static async sendCallSigForIniter(socket:Socket, sig: ECallState, audioOptions?:AudioOptions)
+    {
+        try
+        {
+                const usr_id = await Socket_controler.findUserIdForSocket(socket);
+                if (usr_id < 0)
+                {
+                    socket.emit(EErrorMsg.NotFound);
+                    return;
+                }
+
+                const room = `call-room-${socket.call_room_id}`;
+                socket.emit(room, null, sig, null, audioOptions)
         }
         catch (e)
         {

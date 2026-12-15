@@ -52,7 +52,7 @@ export const cookie_options: CookieOptions = {
     httpOnly:true,
     secure:is_secure_proto,
     sameSite:'lax',
-    maxAge: 1000 * 60 * 60 * 2,
+    maxAge: 1000 * 60 * 60 * 200,
     path:"/"
 }
 

@@ -73,7 +73,7 @@ const ChatSpace: FC<ChatSpaceProps> = ({
                     <Logo _className={styles.right} onClickFunc={openSetings}/>
                 </div>
             </div>
-                    <button style={{fontSize:32}} onClick={() => sig_to_room(socket, chatId, ECallState.Ring)}>Вызов</button>
+                    <button style={{fontSize:32}} onClick={() => sig_to_room(socket, chatId, ECallState.Alert)}>Вызов</button>
                     <button style={{fontSize:32}} onClick={() => sig_to_room(socket, chatId, ECallState.Release)}>Отключится</button>
         
             <div className={styles.chat_message_list}>

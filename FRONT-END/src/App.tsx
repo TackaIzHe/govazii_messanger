@@ -32,7 +32,7 @@ export interface AppProps{
   dialog_ref_array: RefObject<HTMLDialogElement[]>
 }
 
-const createSocket = () => {
+const createSocket = (media_port?: number) => {
   interface ServerToClientEvents {
     "roomMsg": (msg: string) => void;
   }
@@ -43,7 +43,7 @@ const createSocket = () => {
   
   const proto = process.env.REACT_APP_API_PROTO || "http";
   const host = process.env.REACT_APP_API_HOST || "localhost";
-  const port = process.env.REACT_APP_API_PORT || "2000";
+  const port = media_port ? media_port : process.env.REACT_APP_API_PORT || "2000";
   const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io(`${proto}://${host}:${port}`, {withCredentials:true})
   return socket;
 }
@@ -77,54 +77,76 @@ function App() {
   const video_ref   = useRef<HTMLVideoElement>(null);
   const audio_ref   = useRef<HTMLAudioElement>(null);
   const alert_ref   = useRef<HTMLAudioElement>(null);
-  // const [audio_options, set_audio_options] = useState<AudioOptions>()
   
   
   const audio_options:AudioOptions = {
     mimeType: 'audio/webm; codecs=opus',
-    audioBitsPerSecond: 64000
+    audioBitsPerSecond: 48000,
+    sampleRate: 123
   }
-
-  // const mediaSource = new MediaSource()
-  // let sourceBuffer
-
+  const audio_context = new window.AudioContext();
   
-  const talk_loop = (roomId:number) => {
-    let audioPacks = new Array<Blob>();
-    let is_first_audio_pack = 0;
-    let first_audio_pack = new Blob();
+  let audio_buffer:SourceBuffer
+
+  // const workletNode = new AudioWorkletNode(audioContext, 'audio-processor', {
+  //         processorOptions: {audio_buffer: array_pack}
+  // });
+
+  const init_media_worklet = (() => {
     if (voice_steam.current)
     {
-      const media_record = new MediaRecorder(voice_steam.current, audio_options)
-      // console.log(media_record)
-      media_record.ondataavailable = async(event)=>{
-        if (event.data.size > 0)
-        {
-          if (!(is_first_audio_pack))
-            { 
-            console.log(event.data)
-            is_first_audio_pack = 1
-            first_audio_pack = event.data;
-            return;
-          }
-          audioPacks.push(event.data)
+      const source = audio_context.createMediaStreamSource(voice_steam.current);
 
-          if (audioPacks.length > 4)
-          {
-            if (audio_options)
-            {
-
-              console.log(audio_options.mimeType)
-              const pack = new Blob([first_audio_pack, ...audioPacks], {type: audio_options.mimeType})
-              send_pack_to_room(socket, roomId, await pack.arrayBuffer())
-              audioPacks = new Array<Blob>();
-            }
-          }
-        }
-      }
-      media_record.start(1000)
     }
-  }
+  })
+
+  // const talk_loop = async(roomId:number) => {
+  //   // let audioPacks = new Array<Blob>();
+  //   if (voice_steam.current)
+  //   {
+  //     // const media_record = new MediaRecorder(voice_steam.current, {audioBitsPerSecond: audio_options.audioBitsPerSecond})
+  //     // media_record.ondataavailable = async(event)=>{
+  //     //   if (event.data.size > 0)
+  //     //   {
+  //     //     audioPacks.push(event.data)
+
+  //     //     if (audioPacks.length > 5)
+  //     //     {
+  //     //       if (audio_options)
+  //     //       {
+
+  //     //         const pack = new Blob(audioPacks)//, {type: audio_options.mimeType})
+  //     //         send_pack_to_room(socket, roomId, await pack.arrayBuffer())
+  //     //         audioPacks = new Array<Blob>();
+  //     //       }
+  //     //     }
+  //     //   }
+  //     // }
+  //     // media_record.start(500)
+  //     const scriptProcessorNode = audio_context.createScriptProcessor();
+  //     const source = audio_context.createMediaStreamSource(voice_steam.current);
+
+  //     source.connect(scriptProcessorNode)
+  //     // source.connect(audioContext.destination)
+      
+  //     scriptProcessorNode.onaudioprocess = ((event)=> {
+  //       send_pack_to_room(socket, roomId, event.inputBuffer.getChannelData(0))
+  //     })
+  //     // const qwer = async() => {
+  //       // scriptProcessorNode.onaudioprocess
+  //       // analyser.getByteTimeDomainData(dataArray);
+  //       // console.log(scriptProcessorNode)
+  //       // console.log(audioContext.sampleRate)
+  //       // send_pack_to_room(socket, roomId, dataArray.buffer)
+  //     // }
+  //     // setInterval(qwer, 1000);
+      
+  //     // while(1)
+  //     // {
+  //     //   console.log(dataArray)
+  //     // }
+  //   }
+  // }
 
 // Сдесь вопрос. Будет ли это коректно работать при условии что он обновляется по условию
   useEffect(()=>{
@@ -134,90 +156,166 @@ function App() {
 
     set_ref()
 
-    socket.on('connect',()=>{
-  
+    socket.on('connect',async()=>{
+
+/**
+ * участок кода который создает два процессора. Для записи и воспроизведения
+ */
+      await audio_context.audioWorklet.addModule("/media/play_audio.js")
+      await audio_context.audioWorklet.addModule("/media/record_audio.js")
+      const play_audio_node = new AudioWorkletNode(audio_context, "play_audio_processor");
+      const record_audio_node = new AudioWorkletNode(audio_context, "record_audio_processor");
+
+      if (voice_steam.current)
+      {
+        const source_voice = audio_context.createMediaStreamSource(voice_steam.current);
+
+        source_voice.connect(play_audio_node)
+        play_audio_node.connect(audio_context.destination)
+        play_audio_node.port.postMessage({
+          command: "init"
+        })
+        play_audio_node.port.onmessage = (res) => {console.log(res)}
+        
+        record_audio_node.port.postMessage({
+          command: "init"
+        })
+        record_audio_node.port.onmessage = (res) => {
+          // console.log(res)
+        }
+      }
+/*-------------------------------------------------------------------------------------*/
+
       socket.on("disconnect", ()=>{
       })
-  
-    });
 
-    socket.onAny(async(msg_type:string, msg?:MSG, sig?:ECallState, pack?:ArrayBuffer, audioOptions?:AudioOptions)=>{
-      if (msg)
-      {
-
-        switch (msg.type)
+      socket.onAny(async(msg_type:string, msg?:MSG, sig?:ECallState, pack?:ArrayBuffer, audioOptions?:AudioOptions)=>{
+        if (msg)
         {
-          case EMsgType.Room:
-          {
-            const mess = await getMessageForId(msg.msg_id);
-            if (typeof mess != 'number')
-              chatMessage[1](prevArray=>([...prevArray, mess]))
-            
-            if (alert_ref.current)
-              alert_ref.current.src = "/sounds/msg_alert.mp3";
-            
-            break;
-          }
-          case EMsgType.Answer:
-          {
-            const mess = await getMessageForId(msg.msg_id);
-            if (typeof mess != 'number')
-              chatMessage[1](prevArray=>([...prevArray, mess]))
-            break;
-          }
-        }
-      }
-      else if (sig)
-      {
-        switch (sig)
-        {
-          case ECallState.Alert:
-            if (alert_ref.current)
-              alert_ref.current.src = "/sounds/usr_con.mp3";
-            const roomId = Number(msg_type.split("-")[2]);
-            sig_to_room(socket, roomId, ECallState.Answer);
-            break;
 
-          case ECallState.Talk:
-            if (audioOptions)
+          switch (msg.type)
+          {
+            case EMsgType.Room:
             {
-              console.log(audioOptions)
-              audio_options.mimeType = audioOptions.mimeType
-              audio_options.audioBitsPerSecond = audioOptions.audioBitsPerSecond
-              // set_audio_options(audioOptions);
-              console.log(audio_options)
-              talk_loop(Number(msg_type.split("-")[2]));
-            }
-            
-            break;
+              const mess = await getMessageForId(msg.msg_id);
+              if (typeof mess != 'number')
+                chatMessage[1](prevArray=>([...prevArray, mess]))
+              
+              if (alert_ref.current)
+                alert_ref.current.src = "/sounds/msg_alert.mp3";
 
-          case ECallState.Release:
-            if (alert_ref.current)
-              alert_ref.current.src = "/sounds/usr_discon.mp3";
-            break;
-        }   
-      }
-      else if (pack)
-      {
-        if (audio_ref.current)
-        {
-          if (audio_options)
-          {
-            //.addSourceBuffer(audio_options.mimeType);
-            // console.log(mediaSource)
-            // if (mediaSource.readyState == "open")
-            // {
-            //   sourceBuffer = mediaSource.addSourceBuffer(audio_options.mimeType);
-            //   sourceBuffer.appendBuffer(pack)
-            // }
-            const convert_pack = new Blob([pack], {type: audio_options.mimeType})
-            console.log(pack)
-            audio_ref.current.src = URL.createObjectURL(convert_pack)  
+              break;
+            }
+            case EMsgType.Answer:
+            {
+              const mess = await getMessageForId(msg.msg_id);
+              if (typeof mess != 'number')
+                chatMessage[1](prevArray=>([...prevArray, mess]))
+              break;
+            }
           }
-          console.log(123)
         }
-      }
-    })
+        else if (sig)
+        {
+          switch (sig)
+          {
+            case ECallState.Idle:
+            {
+                sig_to_room(socket, -1, ECallState.Idle);
+                break;
+            }
+
+            case ECallState.Alert:
+            {
+                if (alert_ref.current)
+                    alert_ref.current.src = "/sounds/usr_con.mp3";
+
+                const roomId = Number(msg_type.split("-")[2]);
+                sig_to_room(socket, roomId, ECallState.Ring);
+
+                break;
+            }
+
+            case ECallState.Ring:
+            {
+                sig_to_room(socket, -1, ECallState.Answer);
+                break;
+            }
+
+            case ECallState.Answer:
+            {
+                sig_to_room(socket, -1, ECallState.Talk);
+                break;
+            }
+                
+            case ECallState.Talk:
+            {
+                if (audioOptions)
+                {
+                    audio_options.mimeType = audioOptions.mimeType
+                    audio_options.audioBitsPerSecond = audioOptions.audioBitsPerSecond
+                }
+
+                break;
+            }
+
+            case ECallState.Release:
+            {
+                if (alert_ref.current)
+                    alert_ref.current.src = "/sounds/usr_discon.mp3";
+
+                sig_to_room(socket, -1, ECallState.Disconnect);
+                break;
+            }
+
+            case ECallState.Disconnect:
+            {
+                sig_to_room(socket, -1, ECallState.Idle);
+                break;
+            }
+
+          }   
+        }
+        else if (pack)
+        {
+          if (audio_ref.current)
+          {
+            if (audio_options)
+            {
+              // const array_pack = new Float32Array(pack)
+              // workletNode.port.postMessage({
+              //   command: 'enqueue',
+              //   data: array_pack,
+              // });
+              // if (media_source.readyState == "open")
+              //   {
+              //     audio_buffer = media_source.addSourceBuffer(audio_options.mimeType)
+              //     audio_buffer.appendBuffer(array_pack)
+              // }
+              // media_source.addEventListener("sourceclose", ()=>{
+              //   console.log("sourceclose")
+              // })
+              // media_source.addEventListener("sourceended", ()=>{
+              //   console.log("sourceended")
+              // })
+              // media_source.addEventListener("sourceopen", ()=>{
+              //   console.log("sourceopen")
+              // })
+              // console.log(media_source.readyState)
+              // audio_buffer.addEventListener("")
+              // const gain = workletNode.parameters.get("gain")
+              // if (gain)
+              //   gain.setValueAtTime(123, audio.currentTime)
+              
+              // workletNode.port.postMessage({
+              //   command: 'enqueue',
+              //   data: array_pack
+              // });
+            }
+          }
+        }
+      })
+  });
   },[setState])
 
   const get_audio_steam = async() => {

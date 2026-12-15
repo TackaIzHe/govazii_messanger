@@ -26,13 +26,15 @@ export enum ESipConfAct {
 }
 
 export enum ECallState {
-    Idle = 0,
-    Alert = 1,
+    Min = 0,
+    Idle = 1,
+    Alert,
     Ring,
     Answer,
     Talk,
     Release,
-    Disconnect
+    Disconnect,
+    Max
 }
 
 export enum ESocketMsgType {
@@ -57,5 +59,6 @@ export enum EEventString {
 
 export interface AudioOptions {
     mimeType: string,
-    audioBitsPerSecond: number
+    audioBitsPerSecond: number,
+    sampleRate: number
 }

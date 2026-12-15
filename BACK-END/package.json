@@ -12,6 +12,9 @@
     "dev": "nodemon ./src/index.ts",
     "test_dev": "PROTO=\"http\" HOST=\"localhost\" nodemon ./src/index.ts",
     "test_api": "NODE_OPTIONS=\"$NODE_OPTIONS --experimental-vm-modules\" npx jest",
+    "test": "NODE_OPTIONS=\"$NODE_OPTIONS --experimental-vm-modules\" npx jest",
+    "test:watch": "npm run test -- --watch",
+    "test:coverage": "npm run test -- --coverage",
     "init-cert-for-https": "mkdir cert && npm run init-key && npm run init-csr && npm run init-cert",
     "init-key": "openssl genrsa -out ./cert/key.pem",
     "init-csr": "openssl req -new -key ./cert/key.pem -out ./cert/csr.pem",
@@ -29,6 +32,7 @@
     "@types/socket.io": "^3.0.1",
     "axios": "^1.21.0",
     "nodemon": "^3.1.11",
+    "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",
     "typescript": "^5.9.3"
   },

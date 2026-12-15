@@ -13,6 +13,12 @@
 - - -
 - - -
 
+## Тестирование
+
+[Руководство по тестированию](doc/testing_guide.md)
+- - -
+- - -
+
 ## Установка
 
 [For install](readme_file/for_install.md)
